@@ -25,6 +25,8 @@ services:
     image: ops4life/learnmlops-sandbox:3ef7ade
     container_name: learnmlops-mlflow
     command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri /mlruns
+    environment:
+      - MLFLOW_ALLOW_FILE_STORE=true
     ports:
       - "5000:5000"
     volumes:
@@ -35,15 +37,38 @@ services:
   airflow:
     image: ops4life/learnmlops-sandbox:3ef7ade
     container_name: learnmlops-airflow
-    command: bash -c "rm -f /airflow/airflow-webserver.pid && airflow standalone"
+    # Not `airflow standalone`: it forces SimpleAuthManager, and we keep the FAB login. So start the
+    # components here. The first start creates `admin` with a random password in
+    # /airflow/standalone_admin_password.txt. `wait -n` exits (and restarts) if any component dies.
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        # The components must share these; a new value each start only logs users out.
+        AIRFLOW__API_AUTH__JWT_SECRET="$$(python -c 'import secrets; print(secrets.token_hex(32))')"
+        AIRFLOW__API__SECRET_KEY="$$(python -c 'import secrets; print(secrets.token_hex(32))')"
+        export AIRFLOW__API_AUTH__JWT_SECRET AIRFLOW__API__SECRET_KEY
+        airflow db migrate
+        if [ ! -s /airflow/standalone_admin_password.txt ]; then
+          PW="$$(python -c 'import secrets; print(secrets.token_urlsafe(16))')"
+          airflow users create --username admin --password "$$PW" --firstname Admin --lastname User --role Admin --email admin@example.com
+          (umask 077; printf '%s' "$$PW" > /airflow/standalone_admin_password.txt)
+        fi
+        airflow scheduler &
+        airflow dag-processor &
+        airflow triggerer &
+        airflow api-server --port 8080 &
+        wait -n
     environment:
       - AIRFLOW_HOME=/airflow
       - AIRFLOW__CORE__LOAD_EXAMPLES=false
       - AIRFLOW__CORE__DAGS_FOLDER=/workspace/dags
+      - AIRFLOW__CORE__AUTH_MANAGER=airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     ports:
       - "8080:8080"
     volumes:
       - airflow-data:/airflow
-      - ./02-pipeline:/workspace/dags
+      - .:/workspace
     networks:
       - sandbox-net

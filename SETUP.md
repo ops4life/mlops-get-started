@@ -75,13 +75,12 @@ Key concepts:
 
 Orchestrates ML pipelines as DAGs (Directed Acyclic Graphs).
 
-- Runs in standalone mode: scheduler, webserver, and a single worker in one process
+- Runs the API server, scheduler, DAG processor and triggerer in one container
 - DAG files placed in `02-pipeline/` are auto-discovered every 30 seconds
-- Log in to the UI with the credentials printed during startup:
+- Log in to the UI as `admin`, with the password created on the first start:
 
   ```bash
-  docker compose logs airflow | grep "standalone_admin_password"
-  # or check: docker exec learnmlops-airflow cat /airflow/standalone_admin_password.txt
+  docker exec learnmlops-airflow cat /airflow/standalone_admin_password.txt
   ```
 
 - Trigger a DAG manually from the UI or via CLI:
